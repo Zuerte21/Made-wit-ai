@@ -10,36 +10,99 @@ echo "  macOS Tahoe Hackintosh Installer"
 echo "============================================="
 echo ""
 
-# ---- 0. Try to mount USB FAT32 partition (OPENCORE) ----
-echo "[0/6] Checking for USB installer partition..."
+# ---- 0. Mount USB FAT32 partition (OPENCORE) ----
+echo "[0/6] Finding and mounting USB installer partition..."
 USB_VOL="/Volumes/OPENCORE"
 
-if [ ! -d "$USB_VOL" ]; then
-    echo "USB not mounted at $USB_VOL. Attempting to mount..."
-    # Find the USB disk (usually disk2, disk3, etc. in Recovery)
-    for disk in /dev/disk2 /dev/disk3 /dev/disk4 /dev/disk5 /dev/disk6; do
-        if [ -b "$disk" ]; then
+# If already mounted, great
+if [ -d "$USB_VOL" ]; then
+    echo "USB already mounted at $USB_VOL"
+else
+    echo "USB not mounted. Searching all disks..."
+    diskutil list
+    echo ""
+    
+    # Strategy 1: Mount by label "OPENCORE"
+    echo "Trying: diskutil mount OPENCORE"
+    diskutil mount "OPENCORE" 2>/dev/null && USB_VOL="/Volumes/OPENCORE" && echo "Mounted by label"
+    
+    # Strategy 2: Search all disks for FAT32 partition with label OPENCORE
+    if [ ! -d "$USB_VOL" ]; then
+        echo "Searching all partitions for label OPENCORE..."
+        for disk in /dev/disk1 /dev/disk2 /dev/disk3 /dev/disk4 /dev/disk5 /dev/disk6 /dev/disk7 /dev/disk8 /dev/disk9 /dev/disk10; do
+            for part in 1 2 3 4; do
+                PART="${disk}s${part}"
+                if [ -b "$PART" ]; then
+                    INFO=$(diskutil info "$PART" 2>/dev/null)
+                    if echo "$INFO" | grep -q "OPENCORE"; then
+                        echo "Found OPENCORE label on $PART, mounting..."
+                        diskutil mount "$PART" 2>/dev/null && USB_VOL="/Volumes/OPENCORE" && break 2
+                    fi
+                fi
+            done
+        done
+    fi
+    
+    # Strategy 3: Search for any FAT32/MS-DOS partition on ~119GB disk
+    if [ ! -d "$USB_VOL" ]; then
+        echo "Searching for FAT32 partition on ~119GB disk..."
+        for disk in /dev/disk1 /dev/disk2 /dev/disk3 /dev/disk4 /dev/disk5 /dev/disk6 /dev/disk7 /dev/disk8 /dev/disk9 /dev/disk10; do
             INFO=$(diskutil info "$disk" 2>/dev/null | head -20)
-            if echo "$INFO" | grep -qi "USB\|External\|SD\|Card"; then
-                echo "Found potential USB: $disk"
-                # Try to mount first partition (FAT32 EFI)
-                diskutil mount "${disk}s1" 2>/dev/null && USB_VOL="/Volumes/OPENCORE" && break
-                diskutil mount "${disk}s2" 2>/dev/null && USB_VOL="/Volumes/OPENCORE" && break
+            if echo "$INFO" | grep -q "119.*GB\|127.*GB\|128.*GB"; then
+                echo "Found ~119GB disk: $disk"
+                for part in 1 2 3 4; do
+                    PART="${disk}s${part}"
+                    if [ -b "$PART" ]; then
+                        INFO=$(diskutil info "$PART" 2>/dev/null)
+                        if echo "$INFO" | grep -qi "FAT32\|MS-DOS\|vfat"; then
+                            echo "Found FAT32 partition: $PART, mounting..."
+                            diskutil mount "$PART" 2>/dev/null && USB_VOL="/Volumes/OPENCORE" && break 2
+                        fi
+                    fi
+                done
             fi
-        fi
-    done
+        done
+    fi
+    
+    # Strategy 4: Just try mounting all partitions on all disks
+    if [ ! -d "$USB_VOL" ]; then
+        echo "Trying all partitions on all disks..."
+        for disk in /dev/disk1 /dev/disk2 /dev/disk3 /dev/disk4 /dev/disk5 /dev/disk6 /dev/disk7 /dev/disk8 /dev/disk9 /dev/disk10; do
+            for part in 1 2 3 4; do
+                PART="${disk}s${part}"
+                if [ -b "$PART" ]; then
+                    diskutil mount "$PART" 2>/dev/null
+                    if [ -d "/Volumes/OPENCORE" ]; then
+                        USB_VOL="/Volumes/OPENCORE"
+                        break 2
+                    fi
+                fi
+            done
+        done
+    fi
     
     if [ ! -d "$USB_VOL" ]; then
-        echo "Could not auto-mount USB. Manual steps:"
-        echo "  1. Run: diskutil list"
-        echo "  2. Find your USB (SD card) - look for ~119 GB with 'OPENCORE' label"
-        echo "  3. Run: diskutil mount /dev/diskXs1  (replace X with USB disk number)"
-        echo "  4. Then re-run this script"
+        echo ""
+        echo "============================================="
+        echo "  USB NOT MOUNTED - MANUAL STEPS REQUIRED"
+        echo "============================================="
+        echo ""
+        echo "Run these commands manually:"
+        echo "  diskutil list"
+        echo "  # Find your SD card (~119 GB, look for FAT32 partition)"
+        echo "  diskutil mount /dev/diskXsY"
+        echo "  # Replace X=SD card disk number, Y=partition number (usually 1)"
+        echo ""
+        echo "Then re-run: bash /Volumes/OPENCORE/install_tahoe.sh"
+        echo ""
         exit 1
     fi
 fi
 
 echo "USB mounted at: $USB_VOL"
+echo "Contents:"
+ls -la "$USB_VOL"
+echo ""
 
 # ---- 1. Find the target disk (sdb equivalent) ----
 echo "[1/6] Looking for target disk (~465 GB, blank)..."
@@ -49,7 +112,7 @@ echo "Available disks:"
 diskutil list
 echo ""
 
-for disk in /dev/disk2 /dev/disk3 /dev/disk4 /dev/disk5 /dev/disk6; do
+for disk in /dev/disk2 /dev/disk3 /dev/disk4 /dev/disk5 /dev/disk6 /dev/disk7 /dev/disk8 /dev/disk9 /dev/disk10; do
     if [ -b "$disk" ]; then
         INFO=$(diskutil info "$disk" 2>/dev/null)
         SIZE_BYTES=$(echo "$INFO" | grep "Disk Size" | head -1 | sed -E 's/.*([0-9]+) bytes.*/\1/')
